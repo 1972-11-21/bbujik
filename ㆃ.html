@@ -1,0 +1,1708 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Navier-Stokes 방귀 시뮬레이터</title>
+<meta name="claude:search" content="Interactive fluid simulation of a gas jet solved with the Navier-Stokes equations on a canvas. You fire puffs from a wooden mannequin, drag an arrow to aim, add obstacles, background wind and buoyancy, and choose wall, open or periodic edges. Dark screen with a green gas cloud and a control panel on the right. Also known as a smoke or fluid simulator.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* Layout: 16:9 gas stage on the left, control panel on the right, stacked on phones.
+   Single dark look by choice: a fluid sim reads best against near-black. */
+:root {
+  --bg: #0b0d0b;
+  --stage: #070807;
+  --surface: #141713;
+  --surface-2: #1b1f19;
+  --line: #272c24;
+  --fg: #e8ece4;
+  --muted: #8d9786;
+  --accent: #7cd22b;
+  --accent-dim: #4c8a1a;
+  --accent-ink: #0d1a03;
+  --pressed: #24331a;
+  --font-ui: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { background: var(--bg); }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 var(--font-ui);
+  padding-block: 0 24px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { max-width: 1800px; margin: 0 auto; }
+.top {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 4px 16px; flex-wrap: wrap; padding-block: 14px;
+}
+h1 { margin: 0; font-size: 18px; font-weight: 700; text-wrap: balance; }
+.meta { font: 12px var(--font-mono); color: var(--muted); }
+
+.layout {
+  display: grid; grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px; align-items: start;
+}
+.layout > * { min-width: 0; }
+@media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+.stage {
+  background: var(--stage); border: 1px solid var(--line);
+  border-radius: 8px; overflow: hidden;
+}
+canvas {
+  display: block; width: 100%; height: auto; aspect-ratio: 256 / 112;
+  touch-action: none; cursor: crosshair;
+}
+
+.panel {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; overflow: hidden;
+}
+.sec { padding: 16px; border-top: 1px solid var(--line); }
+.paneltools { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; font-size: 12px; color: var(--muted); letter-spacing: 0.04em; }
+.toolbtns { display: inline-flex; gap: 4px; }
+.toolbtns button { font-size: 12px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+.toolbtns button:hover { color: var(--fg); border-color: var(--line); }
+details.sec { padding: 0; }
+details.sec > summary {
+  display: flex; align-items: center; justify-content: space-between; padding: 13px 16px;
+  cursor: pointer; list-style: none; user-select: none; -webkit-user-select: none;
+  font-size: 12px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted);
+}
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::after {
+  content: ""; width: 6px; height: 6px; margin-right: 3px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); transition: transform 0.15s;
+}
+details.sec[open] > summary::after { transform: rotate(-135deg); }
+details.sec > summary:hover { color: var(--fg); }
+details.sec > :not(summary) { margin-left: 16px; margin-right: 16px; }
+details.sec > :last-child { margin-bottom: 16px; }
+
+button { font-family: var(--font-ui); }
+.btn-main {
+  width: 100%; height: 54px; border: 0; border-radius: 6px;
+  background: var(--accent); color: var(--accent-ink);
+  font-size: 20px; font-weight: 700; cursor: pointer; margin-bottom: 8px;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.btn-main:hover { filter: brightness(1.08); }
+.btn-main:active { transform: translateY(1px); filter: brightness(0.95); }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn {
+  height: 44px; border: 1px solid var(--line); background: var(--surface-2);
+  color: var(--fg); border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+.btn:hover { border-color: var(--accent-dim); }
+.btn:active, .btn.is-on { background: var(--pressed); border-color: var(--accent); }
+#b-hold { touch-action: none; }
+.btn.wide { grid-column: 1 / -1; }
+#wind-btns { margin-bottom: 14px; }
+.colorrow {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+  height: 44px; padding: 0 12px; border: 1px solid var(--line); background: var(--surface-2);
+  border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.colorrow:hover { border-color: var(--accent-dim); }
+input[type=color] { width: 48px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type=color]::-webkit-color-swatch { border: 1px solid var(--line); border-radius: 4px; }
+input[type=color]::-moz-color-swatch { border: 1px solid var(--line); border-radius: 4px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 12px; font: 12px var(--font-mono); opacity: 0.55; }
+.links a { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.links a:hover { color: var(--fg); }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 8px; }
+.seg .btn { height: 38px; font-size: 12px; padding: 0 4px; }
+.eqhead { margin: 14px 0 0; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0.04em; }
+#eq-dyn { white-space: pre-wrap; overflow-wrap: anywhere; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:disabled:hover { border-color: var(--line); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
+
+.ctl { display: grid; gap: 4px; margin-bottom: 14px; }
+.ctl:last-child { margin-bottom: 0; }
+.ctlhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.ctlhead em { font-style: normal; color: var(--muted); font-size: 12px; }
+.numwrap { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.numwrap .u { min-width: 0.9em; font: 12px var(--font-mono); color: var(--muted); }
+.num {
+  width: 6.4em; padding: 2px 6px; text-align: right; font: 12px var(--font-mono);
+  color: var(--fg); background: var(--stage); border: 1px solid var(--line); border-radius: 4px;
+}
+.num:hover { border-color: var(--accent-dim); }
+.num:focus { outline: none; border-color: var(--accent); }
+.num.bad { border-color: #e5534b; }
+input[type=range] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 20px;
+  background: transparent; margin: 0; cursor: pointer;
+}
+input[type=range]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--pct, 50%), #2a3026 var(--pct, 50%));
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent); border: 0; margin-top: -5px;
+}
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: #2a3026; }
+input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); }
+
+details summary { cursor: pointer; font-size: 13px; font-weight: 500; }
+details pre {
+  margin: 10px 0 0; padding: 10px 12px; background: var(--stage);
+  border: 1px solid var(--line); border-radius: 6px;
+  font: 12px/1.7 var(--font-mono); color: var(--fg); overflow-x: auto;
+}
+details p { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+</style>
+
+<div class="app">
+  <header class="top">
+    <h1>Navier-Stokes 방귀 시뮬레이터</h1>
+    <span class="meta" id="meta">격자 256×112</span>
+  </header>
+  <nav class="links" aria-label="참고 영상">
+    <a href="참고영상 >>> https://www.youtube.com/shorts/s8g1DU1m9EM" target="_blank" rel="noopener noreferrer">youtube.com/shorts/s8g1DU1m9EM</a>
+    <a href="https://www.youtube.com/watch?v=Lm8hLSJKtvc" target="_blank" rel="noopener noreferrer">youtube.com/watch?v=Lm8hLSJKtvc</a>
+  </nav>
+
+  <main class="layout">
+    <section class="stage">
+      <canvas id="cv" width="1280" height="560" role="img" aria-label="방귀 가스의 흐름을 나비에-스토크스 방정식으로 계산해 보여주는 화면"></canvas>
+    </section>
+
+    <aside class="panel">
+      <div class="paneltools">
+        <span>설정</span>
+        <span class="toolbtns">
+          <button type="button" id="b-unfold">모두 펴기</button>
+          <button type="button" id="b-fold">모두 접기</button>
+        </span>
+      </div>
+      <details class="sec" data-sec="launch" open>
+        <summary>방귀 발사 제어</summary>
+        <button class="btn-main" id="b-bang" type="button">뿡</button>
+        <div class="btns">
+          <button class="btn" id="b-big" type="button">대폭발 방귀</button>
+          <button class="btn" id="b-thin" type="button">실방귀</button>
+          <button class="btn" id="b-rapid" type="button">연타 방귀</button>
+          <button class="btn" id="b-hold" type="button">지속 분사 (hold)</button>
+          <button class="btn" id="b-sound" type="button" aria-pressed="false">소리 꺼짐</button>
+          <button class="btn" id="b-clear" type="button">화면 지우기</button>
+          <label class="colorrow" for="c-gas"><span>가스 색</span><input type="color" id="c-gas" value="#87d42a"></label>
+        </div>
+        <p class="hint">뿡 버튼을 계속 누르고 있으면 지속 분사가 됩니다. 캐릭터의 초록 화살표 끝부분을 끌면 방향과 세기(화살표가 길수록 강함)를, 화살표 뿌리의 원을 끌면 분사 위치를 바꿉니다. 그 밖의 캔버스를 드래그하면 가스를 휘저을 수 있고, F 키로도 발사되고, 누르고 있으면 지속 분사가 됩니다.</p>
+      </details>
+
+      <details class="sec" data-sec="phys" open>
+        <summary>물리 파라미터 조절</summary>
+        <div id="grp-phys"></div>
+      </details>
+
+      <details class="sec" data-sec="env">
+        <summary>환경 및 수치 설정</summary>
+        <div class="btns" id="wind-btns">
+          <button class="btn" id="b-wind" type="button" aria-pressed="false">배경 유속 꺼짐</button>
+          <button class="btn is-on" id="b-windvis" type="button" aria-pressed="true">방향 표시 켜짐</button>
+        </div>
+        <div class="ctl">
+          <div class="ctlhead"><span>최대 FPS</span></div>
+          <div class="seg" id="seg-fps" role="group" aria-label="최대 FPS">
+            <button class="btn" type="button" data-fps="30" aria-pressed="false">30</button>
+            <button class="btn" type="button" data-fps="60" aria-pressed="false">60</button>
+            <button class="btn" type="button" data-fps="120" aria-pressed="false">120</button>
+            <button class="btn is-on" type="button" data-fps="0" aria-pressed="true">제한 없음</button>
+          </div>
+        </div>
+        <div class="ctl">
+          <div class="ctlhead"><span>화면 크기</span></div>
+          <div class="seg" id="seg-size" role="group" aria-label="화면 크기">
+            <button class="btn" type="button" data-size="1000" aria-pressed="false">작게</button>
+            <button class="btn" type="button" data-size="1400" aria-pressed="false">보통</button>
+            <button class="btn is-on" type="button" data-size="1800" aria-pressed="true">크게</button>
+            <button class="btn" type="button" data-size="0" aria-pressed="false">꽉 채움</button>
+          </div>
+        </div>
+        <div id="grp-env"></div>
+      </details>
+
+      <details class="sec" data-sec="bc">
+        <summary>경계 조건</summary>
+        <div class="seg" id="seg-bc" role="group" aria-label="경계 조건">
+          <button class="btn is-on" type="button" data-bc="wall" aria-pressed="true">벽</button>
+          <button class="btn" type="button" data-bc="open" aria-pressed="false">개방</button>
+          <button class="btn" type="button" data-bc="periodic" aria-pressed="false">순환</button>
+        </div>
+        <p class="hint" id="bc-hint"></p>
+      </details>
+
+      <details class="sec" data-sec="dir">
+        <summary>분사 방향 및 위치</summary>
+        <div id="grp-dir"></div>
+      </details>
+
+      <details class="sec" data-sec="obj">
+        <summary>물체</summary>
+        <div class="seg" id="seg-shape" role="group" aria-label="물체 모양">
+          <button class="btn is-on" type="button" data-shape="rect" aria-pressed="true">사각형</button>
+          <button class="btn" type="button" data-shape="circle" aria-pressed="false">원형</button>
+          <button class="btn" type="button" data-shape="ellipse" aria-pressed="false">타원형</button>
+          <button class="btn" type="button" data-shape="stream" aria-pressed="false">유선형</button>
+          <button class="btn" type="button" data-shape="fan" aria-pressed="false">선풍기</button>
+        </div>
+        <div class="ctl" id="fan-ctl" style="display:none">
+          <div class="ctlhead"><label for="s-fan">선풍기 세기 <em>(fan strength)</em></label>
+            <span class="numwrap"><input type="text" class="num" id="n-fan" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="선풍기 세기 값 입력" title="범위 0 ~ 400 칸/초"><span class="u">칸/s</span></span></div>
+          <input type="range" id="s-fan" min="0" max="400" step="1" value="150">
+        </div>
+        <div class="btns">
+          <button class="btn wide" id="b-obj-add" type="button">+ 물체 추가</button>
+          <button class="btn" id="b-obj-rot" type="button" disabled>90° 회전</button>
+          <button class="btn" id="b-obj-del" type="button" disabled>선택 삭제</button>
+          <button class="btn wide" id="b-obj-clear" type="button">모두 지우기</button>
+        </div>
+        <p class="hint">모양을 고른 뒤 "+ 물체 추가"를 누르고, 물체가 선택된 상태에서 모양을 누르면 그 물체의 모양이 바뀝니다. 물체를 끌어 옮기고, 선택한 물체의 오른쪽 아래 네모를 끌어 크기를, 위쪽의 동그라미를 끌어 회전을 바꿉니다(Shift를 누르면 15° 단위). 유선형은 처음에 앞쪽이 가스를 향합니다. 선풍기는 가는 쪽(밝은 면)으로 바람을 내보내며, 선택하면 나타나는 슬라이더나 숫자로 세기를 정하고 0이면 꺼집니다. 최대 6개까지 둘 수 있습니다.</p>
+      </details>
+
+      <div class="sec">
+        <details>
+          <summary>이 시뮬레이터가 푸는 방정식</summary>
+          <pre>∂u/∂t + (u·∇)u = −∇p + ν∇²u + f
+∇·u = 0</pre>
+          <p>u는 가스의 속도, p는 압력, ν는 점성, f는 분사력과 와도 보정력입니다. 매 프레임 분사, 와도 보정, 점성 확산, 이류, 압력 투영 순서로 계산하고, 마지막 압력 투영에서 ∇·u = 0 (비압축성)을 맞춥니다.</p>
+          <div class="eqhead">현재 설정에서의 식</div>
+          <pre id="eq-dyn"></pre>
+        </details>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- grid and fields ---------- */
+  var W = 256, H = 112, N = W * H, DT = 1 / 60;
+
+  /* tuning constants, kept in one place */
+  var K = {
+    VMAX: 900,         /* velocity clamp, cells/s */
+    DAMP: 0.998,       /* per-step velocity damping */
+    VORT_GAIN: 1.5,    /* slider value -> vorticity confinement strength */
+    VISC_GAIN: 400,    /* slider value -> diffusion coefficient */
+    FAN_RELAX: 8,      /* 1/s, how fast the air in front of a fan follows its blow speed */
+    FAN_REACH: 2.4,    /* blow distance in fan heights */
+    WIND_RELAX: 1.5,   /* 1/s, how fast the flow follows the background wind */
+    BUOY_GAIN: 0.8,    /* slider value -> cells/s^2 per unit density */
+    IDLE_GAS: 1,       /* total density below which the solver sleeps */
+    SNIFF_ON: 0.25,    /* mean density at the head that makes the mannequin flinch */
+    SNIFF_OFF: 0.12   /* level it must fall below before it can flinch again */
+  };
+  var gasSum = 0, idleCleared = false, fieldDirty = true;
+  var u = new Float32Array(N), v = new Float32Array(N);
+  var u0 = new Float32Array(N), v0 = new Float32Array(N);
+  var d = new Float32Array(N), d0 = new Float32Array(N);
+  var p = new Float32Array(N), dv = new Float32Array(N), wz = new Float32Array(N), wza = new Float32Array(N);
+
+  var solid = new Uint8Array(N), hasSolid = false;
+  var invc = new Float32Array(N);
+  var objs = [], selObj = null;
+
+  var BC = 'wall';
+  var SHAPE_NAME = { rect: '사각형', circle: '원형', ellipse: '타원형', stream: '유선형', fan: '선풍기' };
+  var STEM = W * 0.028;   /* rotation handle distance above the top edge, in cells */
+
+  function streamF(x) { return 0.2969 * Math.sqrt(x) - 0.1260 * x - 0.3516 * x * x + 0.2843 * x * x * x - 0.1036 * x * x * x * x; }
+  var STREAM_MAX = (function () { var m = 0; for (var t = 0; t <= 1; t += 0.005) m = Math.max(m, streamF(t)); return m; })();
+
+  /* an object is a w x h box centred on (x + w/2, y + h/2), turned by rot radians */
+  function toLocal(o, gx, gy) {
+    var dx = gx - (o.x + o.w / 2), dy = gy - (o.y + o.h / 2), c = Math.cos(o.rot), s = Math.sin(o.rot);
+    return [dx * c + dy * s, -dx * s + dy * c];
+  }
+  function toWorld(o, lx, ly) {
+    var c = Math.cos(o.rot), s = Math.sin(o.rot);
+    return [o.x + o.w / 2 + lx * c - ly * s, o.y + o.h / 2 + lx * s + ly * c];
+  }
+  function inBox(o, gx, gy) {
+    var l = toLocal(o, gx, gy);
+    return Math.abs(l[0]) <= o.w / 2 && Math.abs(l[1]) <= o.h / 2;
+  }
+  function insideObj(o, gx, gy) {
+    var l = toLocal(o, gx, gy), hw = o.w / 2, hh = o.h / 2;
+    if (Math.abs(l[0]) > hw || Math.abs(l[1]) > hh) return false;
+    if (o.shape === 'rect' || o.shape === 'fan') return true;
+    var nx = l[0] / hw, ny = l[1] / hh;
+    if (o.shape === 'circle' || o.shape === 'ellipse') return nx * nx + ny * ny <= 1;
+    return Math.abs(ny) <= streamF((l[0] + hw) / o.w) / STREAM_MAX;   /* nose at the local left */
+  }
+  function objBounds(o) {
+    var c = Math.abs(Math.cos(o.rot)), s = Math.abs(Math.sin(o.rot));
+    return { cx: o.x + o.w / 2, cy: o.y + o.h / 2, hx: (o.w * c + o.h * s) / 2, hy: (o.w * s + o.h * c) / 2 };
+  }
+  /* keep the turned object inside the grid, shrinking it if it cannot fit */
+  function fitObj(o) {
+    var b = objBounds(o), f = Math.min(1, (W - 4) / (2 * b.hx), (H - 4) / (2 * b.hy)), mx = b.cx, my = b.cy;
+    if (f < 1) { o.w *= f; o.h *= f; b = objBounds(o); }
+    var cx = clamp(mx, 2 + b.hx, W - 2 - b.hx), cy = clamp(my, 2 + b.hy, H - 2 - b.hy);
+    o.x = cx - o.w / 2; o.y = cy - o.h / 2;
+  }
+
+  function syncF(a) {
+    var i, j;
+    for (j = 0; j < H; j++) { a[j * W] = a[W - 2 + j * W]; a[W - 1 + j * W] = a[1 + j * W]; }
+    for (i = 0; i < W; i++) { a[i] = a[i + (H - 2) * W]; a[i + (H - 1) * W] = a[i + W]; }
+  }
+
+  function rebuildMask() {
+    solid.fill(0);
+    if (BC === 'wall') {
+      for (var bi = 0; bi < W; bi++) { solid[bi] = 1; solid[bi + (H - 1) * W] = 1; }
+      for (var bj = 0; bj < H; bj++) { solid[bj * W] = 1; solid[W - 1 + bj * W] = 1; }
+    }
+    hasSolid = BC === 'wall';
+    for (var m = 0; m < N; m++) invc[m] = 0;
+    for (var n = 0; n < objs.length; n++) {
+      var o = objs[n], b = objBounds(o);
+      var j0 = Math.max(1, Math.floor(b.cy - b.hy)), j1 = Math.min(H - 2, Math.ceil(b.cy + b.hy));
+      var i0 = Math.max(1, Math.floor(b.cx - b.hx)), i1 = Math.min(W - 2, Math.ceil(b.cx + b.hx));
+      for (var j = j0; j <= j1; j++) {
+        for (var i = i0; i <= i1; i++) {
+          if (insideObj(o, i + 0.5, j + 0.5)) {
+            var k = i + j * W;
+            solid[k] = 1; u[k] = 0; v[k] = 0; d[k] = 0; hasSolid = true;
+          }
+        }
+      }
+    }
+    for (var jj = 1; jj < H - 1; jj++) {
+      for (var ii = 1; ii < W - 1; ii++) {
+        var q = ii + jj * W;
+        if (solid[q]) continue;
+        var open = (solid[q - 1] ? 0 : 1) + (solid[q + 1] ? 0 : 1) + (solid[q - W] ? 0 : 1) + (solid[q + W] ? 0 : 1);
+        invc[q] = open > 0 ? 1 / open : 0;
+      }
+    }
+  }
+
+  var P = { force: 180, speed: 1.2, density: 150, fade: 0.998, vort: 6, visc: 0, angle: 195, px: 0.5, py: 0.55,
+            wind: 30, windang: 0, windOn: false, windVis: true, buoy: 0, diff: 0, iters: 18 };
+  function windNow() { return P.windOn ? P.wind : 0; }
+
+  var DEFS = [
+    { k: 'force',   label: '분사 세기',   en: 'Force',     min: 1,    max: 400, step: 1,     dec: 0, grp: 'phys' },
+    { k: 'speed',   label: '분사 속도',   en: 'Speed',     min: 0.5,  max: 3,   step: 0.1,   dec: 1, grp: 'phys', unit: '×' },
+    { k: 'density', label: '가스 밀도',   en: 'Density',   min: 10,   max: 400, step: 5,     dec: 0, grp: 'phys' },
+    { k: 'fade',    label: '가스 지속력', en: 'Fade',      min: 0.95, max: 1,   step: 0.0001, dec: 4, grp: 'phys' },
+    { k: 'vort',    label: '와도/난류',   en: 'Vorticity', min: 0,    max: 50,  step: 1,     dec: 0, grp: 'phys' },
+    { k: 'visc',    label: '점성',        en: 'Viscosity', min: 0,    max: 0.1, step: 0.0001, dec: 4, grp: 'phys' },
+    { k: 'wind',    label: '배경 유속',   en: 'Wind',      min: 0,    max: 400, step: 1,     dec: 0, grp: 'env' },
+    { k: 'windang', label: '배경 유속 방향', en: 'Wind Dir', min: 0,    max: 360, step: 1,     dec: 0, grp: 'env', unit: '°' },
+    { k: 'buoy',    label: '부력(+) / 중력(−)', en: 'Buoyancy', min: -100, max: 100, step: 1,  dec: 0, grp: 'env' },
+    { k: 'diff',    label: '확산 계수',   en: 'Diffusion', min: 0,    max: 0.1, step: 0.0001, dec: 4, grp: 'env' },
+    { k: 'iters',   label: '압력 반복 횟수', en: 'Iterations', min: 4, max: 60,  step: 1,     dec: 0, grp: 'env' },
+    { k: 'angle',   label: '분사 각도',   en: 'Angle',     min: 0,    max: 360, step: 1,     dec: 0, grp: 'dir', unit: '°' },
+    { k: 'px',      label: '분사 위치 X', en: 'X',         min: 0.1,  max: 0.9, step: 0.01,  dec: 0, grp: 'dir', pct: true },
+    { k: 'py',      label: '분사 위치 Y', en: 'Y',         min: 0.15, max: 0.85, step: 0.01, dec: 0, grp: 'dir', pct: true }
+  ];
+
+  var SET = {};
+  function $(id) { return document.getElementById(id); }
+
+  function fmtNum(def, val) { return def.pct ? String(Math.round(val * 100)) : val.toFixed(def.dec); }
+
+  /* one slider plus a number box: click the number, type a value, press Enter (clamped to the range) */
+  function buildControl(def) {
+    var unit = def.pct ? '%' : (def.unit || '');
+    var range = def.pct ? Math.round(def.min * 100) + ' ~ ' + Math.round(def.max * 100) + '%' : def.min + ' ~ ' + def.max + unit;
+    var wrap = document.createElement('div');
+    wrap.className = 'ctl';
+    wrap.innerHTML =
+      '<div class="ctlhead"><label for="s-' + def.k + '">' + def.label + ' <em>(' + def.en + ')</em></label>' +
+      '<span class="numwrap"><input type="text" class="num" id="n-' + def.k + '" inputmode="decimal" autocomplete="off" spellcheck="false"' +
+      ' aria-label="' + def.label + ' 값 입력" title="범위 ' + range + '"><span class="u">' + unit + '</span></span></div>' +
+      '<input type="range" id="s-' + def.k + '" min="' + def.min + '" max="' + def.max + '" step="' + def.step + '" value="' + P[def.k] + '">';
+    $('grp-' + def.grp).appendChild(wrap);
+    var slider = wrap.querySelector('input[type=range]'), box = wrap.querySelector('.num');
+
+    function setVal(val) {
+      val = clamp(val, def.min, def.max);
+      P[def.k] = val;
+      slider.value = val;
+      if (document.activeElement !== box) box.value = fmtNum(def, val);
+      slider.style.setProperty('--pct', ((val - def.min) / (def.max - def.min) * 100) + '%');
+      onParam(def.k);
+    }
+    function commit() {
+      var x = parseFloat(box.value.trim().replace(',', '.'));
+      if (!isFinite(x)) { box.value = fmtNum(def, P[def.k]); return; }
+      if (def.pct) x /= 100;
+      var c = clamp(x, def.min, def.max);
+      if (c !== x) { box.classList.add('bad'); setTimeout(function () { box.classList.remove('bad'); }, 700); }
+      var q = Math.pow(10, def.pct ? 2 : def.dec);
+      setVal(Math.round(c * q + 1e-9) / q);   /* rounds half up to the shown precision */
+      box.value = fmtNum(def, P[def.k]);
+    }
+    slider.addEventListener('input', function () { setVal(parseFloat(slider.value)); });
+    box.addEventListener('focus', function () { setTimeout(function () { box.select(); }, 0); });
+    box.addEventListener('blur', commit);
+    box.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        box.blur();
+      } else if (e.key === 'Escape') {
+        box.value = fmtNum(def, P[def.k]); box.blur();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        var dir = e.key === 'ArrowUp' ? 1 : -1;
+        setVal(Number((P[def.k] + dir * def.step * (e.shiftKey ? 10 : 1)).toFixed(Math.max(def.dec, 4))));
+        box.value = fmtNum(def, P[def.k]); box.select();
+      }
+    });
+    SET[def.k] = setVal;
+    setVal(P[def.k]);
+  }
+  function buildSliders() { DEFS.forEach(buildControl); }
+
+  /* collapsible categories; the open/closed choice is remembered per viewer */
+  function initSections() {
+    var secs = document.querySelectorAll('details.sec'), KEY = 'fartSections', saved = {}, i;
+    try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { saved = {}; }
+    function save() {
+      var m = {};
+      for (var j = 0; j < secs.length; j++) m[secs[j].getAttribute('data-sec')] = secs[j].open;
+      try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (_) {}
+    }
+    for (i = 0; i < secs.length; i++) {
+      var id = secs[i].getAttribute('data-sec');
+      if (id in saved) secs[i].open = !!saved[id];
+      secs[i].addEventListener('toggle', save);
+    }
+    function setAll(open) { for (var j = 0; j < secs.length; j++) secs[j].open = open; }
+    $('b-fold').addEventListener('click', function () { setAll(false); });
+    $('b-unfold').addEventListener('click', function () { setAll(true); });
+  }
+
+  /* ---------- solver ---------- */
+  /* semi-Lagrangian back-trace; positions wrap in periodic mode, clamp otherwise */
+  function advect(dst, src, vx, vy, dt) {
+    var per = BC === 'periodic', Pw = W - 2, Ph = H - 2, xMax = W - 1.001, yMax = H - 1.001;
+    for (var j = 0; j < H; j++) {
+      for (var i = 0; i < W; i++) {
+        var k = i + j * W;
+        var x = i - dt * vx[k], y = j - dt * vy[k];
+        if (per) {
+          x -= 1; x -= Math.floor(x / Pw) * Pw; x += 1;
+          y -= 1; y -= Math.floor(y / Ph) * Ph; y += 1;
+        }
+        if (x < 0) x = 0; else if (x > xMax) x = xMax;
+        if (y < 0) y = 0; else if (y > yMax) y = yMax;
+        var i0 = x | 0, j0 = y | 0, sx = x - i0, sy = y - j0, k0 = i0 + j0 * W;
+        dst[k] = (src[k0] * (1 - sx) + src[k0 + 1] * sx) * (1 - sy) +
+                 (src[k0 + W] * (1 - sx) + src[k0 + W + 1] * sx) * sy;
+      }
+    }
+  }
+
+  /* the velocity field carries itself: one back-trace serves both components */
+  function advectSelf(du, dv, su, sv, dt) {
+    var per = BC === 'periodic', Pw = W - 2, Ph = H - 2, xMax = W - 1.001, yMax = H - 1.001;
+    for (var j = 0; j < H; j++) {
+      for (var i = 0; i < W; i++) {
+        var k = i + j * W;
+        var x = i - dt * su[k], y = j - dt * sv[k];
+        if (per) {
+          x -= 1; x -= Math.floor(x / Pw) * Pw; x += 1;
+          y -= 1; y -= Math.floor(y / Ph) * Ph; y += 1;
+        }
+        if (x < 0) x = 0; else if (x > xMax) x = xMax;
+        if (y < 0) y = 0; else if (y > yMax) y = yMax;
+        var i0 = x | 0, j0 = y | 0, sx = x - i0, sy = y - j0, k0 = i0 + j0 * W;
+        var w00 = (1 - sx) * (1 - sy), w10 = sx * (1 - sy), w01 = (1 - sx) * sy, w11 = sx * sy;
+        du[k] = su[k0] * w00 + su[k0 + 1] * w10 + su[k0 + W] * w01 + su[k0 + W + 1] * w11;
+        dv[k] = sv[k0] * w00 + sv[k0 + 1] * w10 + sv[k0 + W] * w01 + sv[k0 + W + 1] * w11;
+      }
+    }
+  }
+
+  function project() {
+    var i, j, k, it, n = P.iters, per = BC === 'periodic';
+    if (per) { syncF(u); syncF(v); }
+    for (j = 1; j < H - 1; j++) {
+      for (k = j * W + 1, i = 1; i < W - 1; i++, k++) {
+        dv[k] = -0.5 * (u[k + 1] - u[k - 1] + v[k + W] - v[k - W]);
+      }
+    }
+    var pp = p, dd = dv, ic = invc;
+    if (!hasSolid) {
+      for (it = 0; it < n; it++) {
+        for (j = 1; j < H - 1; j++) {
+          for (k = j * W + 1, i = 1; i < W - 1; i++, k++) {
+            pp[k] = (dd[k] + pp[k - 1] + pp[k + 1] + pp[k - W] + pp[k + W]) * 0.25;
+          }
+        }
+        if (per) syncF(pp);
+      }
+      for (j = 1; j < H - 1; j++) {
+        for (k = j * W + 1, i = 1; i < W - 1; i++, k++) {
+          u[k] -= 0.5 * (pp[k + 1] - pp[k - 1]);
+          v[k] -= 0.5 * (pp[k + W] - pp[k - W]);
+        }
+      }
+    } else {
+      for (it = 0; it < n; it++) {
+        for (j = 1; j < H - 1; j++) {
+          for (k = j * W + 1, i = 1; i < W - 1; i++, k++) {
+            pp[k] = (dd[k] + pp[k - 1] + pp[k + 1] + pp[k - W] + pp[k + W]) * ic[k];
+          }
+        }
+        if (per) syncF(pp);
+      }
+      for (j = 1; j < H - 1; j++) {
+        for (i = 1; i < W - 1; i++) {
+          k = i + j * W;
+          if (solid[k]) { u[k] = 0; v[k] = 0; continue; }
+          var pl = solid[k - 1] ? p[k] : p[k - 1];
+          var pr = solid[k + 1] ? p[k] : p[k + 1];
+          var pu = solid[k - W] ? p[k] : p[k - W];
+          var pd = solid[k + W] ? p[k] : p[k + W];
+          u[k] -= 0.5 * (pr - pl);
+          v[k] -= 0.5 * (pd - pu);
+        }
+      }
+    }
+    if (BC === 'wall') {
+      /* free-slip walls: no flow through the edge, flow along it is kept */
+      for (j = 1; j < H - 1; j++) {
+        u[j * W] = 0; v[j * W] = v[1 + j * W];
+        u[W - 1 + j * W] = 0; v[W - 1 + j * W] = v[W - 2 + j * W];
+      }
+      for (i = 1; i < W - 1; i++) {
+        v[i] = 0; u[i] = u[i + W];
+        v[i + (H - 1) * W] = 0; u[i + (H - 1) * W] = u[i + (H - 2) * W];
+      }
+    } else if (BC === 'open') {
+      /* open edges: zero-gradient outflow, pressure fixed at 0 on the edge */
+      for (j = 1; j < H - 1; j++) {
+        u[j * W] = u[1 + j * W]; v[j * W] = v[1 + j * W];
+        u[W - 1 + j * W] = u[W - 2 + j * W]; v[W - 1 + j * W] = v[W - 2 + j * W];
+      }
+      for (i = 0; i < W; i++) {
+        u[i] = u[i + W]; v[i] = v[i + W];
+        u[i + (H - 1) * W] = u[i + (H - 2) * W]; v[i + (H - 1) * W] = v[i + (H - 2) * W];
+      }
+    } else {
+      syncF(u); syncF(v);
+    }
+  }
+
+  function vorticity(dt) {
+    if (P.vort <= 0) return;
+    var i, j, k, per = BC === 'periodic';
+    for (j = 1; j < H - 1; j++) {
+      for (i = 1; i < W - 1; i++) {
+        k = i + j * W;
+        var w = 0.5 * ((v[k + 1] - v[k - 1]) - (u[k + W] - u[k - W]));
+        wz[k] = w;
+        wza[k] = w < 0 ? -w : w;
+      }
+    }
+    if (per) { syncF(wz); syncF(wza); }
+    var lo = per ? 1 : 2, hiX = per ? W - 1 : W - 2, hiY = per ? H - 1 : H - 2;
+    var eps = dt * P.vort * K.VORT_GAIN;
+    for (j = lo; j < hiY; j++) {
+      for (i = lo; i < hiX; i++) {
+        k = i + j * W;
+        var gx = 0.5 * (wza[k + 1] - wza[k - 1]);
+        var gy = 0.5 * (wza[k + W] - wza[k - W]);
+        var inv = eps / (Math.sqrt(gx * gx + gy * gy) + 1e-5);
+        u[k] += inv * gy * wz[k];
+        v[k] -= inv * gx * wz[k];
+      }
+    }
+  }
+
+  function diffuseField(a, tmp, coef) {
+    var per = BC === 'periodic', rd = 1 / (1 + 4 * coef), cd = coef * rd;
+    tmp.set(a);
+    for (var it = 0; it < 6; it++) {
+      for (var j = 1; j < H - 1; j++) {
+        for (var k = j * W + 1, e = k + W - 2; k < e; k++) {
+          a[k] = tmp[k] * rd + cd * (a[k - 1] + a[k + 1] + a[k - W] + a[k + W]);
+        }
+      }
+      if (per) syncF(a);
+    }
+  }
+
+  /* a fan drives the air in a box in front of its face toward its blow speed, strongest on the axis */
+  function activeFans() { for (var n = 0; n < objs.length; n++) if (objs[n].shape === 'fan' && objs[n].pow > 0) return true; return false; }
+  function applyFans() {
+    for (var n = 0; n < objs.length; n++) {
+      var o = objs[n];
+      if (o.shape !== 'fan' || !(o.pow > 0)) continue;
+      var hw = o.w / 2, hh = o.h / 2, L = o.h * K.FAN_REACH, c = Math.cos(o.rot), s = Math.sin(o.rot);
+      var cx = o.x + hw, cy = o.y + hh;
+      var xs = [hw, hw + L], mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9;
+      for (var a = 0; a < 2; a++) for (var b = -1; b <= 1; b += 2) {
+        var wx = cx + xs[a] * c - b * hh * s, wy = cy + xs[a] * s + b * hh * c;
+        mnx = Math.min(mnx, wx); mxx = Math.max(mxx, wx); mny = Math.min(mny, wy); mxy = Math.max(mxy, wy);
+      }
+      var i0 = Math.max(1, Math.floor(mnx)), i1 = Math.min(W - 2, Math.ceil(mxx));
+      var j0 = Math.max(1, Math.floor(mny)), j1 = Math.min(H - 2, Math.ceil(mxy));
+      var tu = c * o.pow, tv = s * o.pow;
+      for (var j = j0; j <= j1; j++) {
+        for (var i = i0; i <= i1; i++) {
+          var k = i + j * W;
+          if (solid[k]) continue;
+          var dx = i + 0.5 - cx, dy = j + 0.5 - cy;
+          var lx = dx * c + dy * s - hw, ly = -dx * s + dy * c;
+          if (lx < 0 || lx > L || ly < -hh || ly > hh) continue;
+          var q = ly / hh, m = K.FAN_RELAX * DT * (1 - q * q) * (1 - 0.5 * lx / L);
+          if (m > 1) m = 1;
+          u[k] += (tu - u[k]) * m; v[k] += (tv - v[k]) * m;
+        }
+      }
+    }
+  }
+
+  /* wind relaxes the flow toward a uniform stream, buoyancy lifts (or sinks) dense gas */
+  function applyForces() {
+    var ws = windNow(), wr = P.windang * Math.PI / 180;
+    var wx = ws * Math.cos(wr), wy = ws * Math.sin(wr);
+    var kw = ws > 0 ? K.WIND_RELAX * DT : 0, bu = P.buoy * K.BUOY_GAIN * DT;
+    applyFans();
+    if (kw === 0 && bu === 0) return;
+    if (kw) { var g = (1 - K.DAMP + K.DAMP * kw) / (K.DAMP * kw); wx *= g; wy *= g; }   /* so the damping in step() does not leave the flow short of the set speed */
+    for (var k = 0; k < N; k++) {
+      if (hasSolid && solid[k]) continue;
+      if (kw) { u[k] += (wx - u[k]) * kw; v[k] += (wy - v[k]) * kw; }
+      if (bu) v[k] -= bu * d[k];
+    }
+  }
+
+  /* ---------- emitters ---------- */
+  var KINDS = {
+    bang: { dur: 0.55, force: 1.5, radius: 1.2, dens: 3,   decay: 0.5, spread: 0.04, wobble: 0.03, flutter: 18 },
+    big:  { dur: 1.1,  force: 2.0, radius: 2.2, dens: 4,   decay: 0.5, spread: 0.12, wobble: 0.05, flutter: 9 },
+    thin: { dur: 1.5,  force: 1.0, radius: 0.9, dens: 2,   decay: 0.4, spread: 0.03, wobble: 0.04, flutter: 26 }
+  };
+  var emitters = [];
+  var recoil = 0, recoilT = 0;
+
+  function applyEmitter(e) {
+    e.age += DT;
+    var env;
+    if (e.hold) {
+      env = Math.min(1, e.age / 0.06);
+    } else {
+      var x = e.age / e.dur;
+      if (x >= 1) { e.dead = true; return 0; }
+      env = Math.min(1, e.age / 0.03) * Math.pow(1 - x, e.decay);
+    }
+    var ang = P.angle * Math.PI / 180 + (Math.random() - 0.5) * e.spread + Math.sin(e.age * e.flutter * 6.2832) * e.wobble;
+    var dx = Math.cos(ang), dy = Math.sin(ang);
+    var sp = P.force * 1.6 * e.force * env;
+    var ex = P.px * W, ey = P.py * H, r = e.radius, R = Math.ceil(r * 3);
+    var dAdd = (P.density / 150) * e.dens * 0.45 * env;
+    var per = BC === 'periodic', Pw = W - 2, Ph = H - 2;
+    var j0 = Math.floor(ey) - R, j1 = Math.floor(ey) + R, i0 = Math.floor(ex) - R, i1 = Math.floor(ex) + R;
+    if (!per) { j0 = Math.max(1, j0); j1 = Math.min(H - 2, j1); i0 = Math.max(1, i0); i1 = Math.min(W - 2, i1); }
+    for (var j = j0; j <= j1; j++) {
+      for (var i = i0; i <= i1; i++) {
+        var ox = i - ex, oy = j - ey;
+        var w = Math.exp(-(ox * ox + oy * oy) / (2 * r * r));
+        if (w < 0.01) continue;
+        var ii = per ? ((i - 1) % Pw + Pw) % Pw + 1 : i, jj = per ? ((j - 1) % Ph + Ph) % Ph + 1 : j;
+        var k = ii + jj * W;
+        if (hasSolid && solid[k]) continue;
+        var m = Math.min(1, w * 0.5);
+        u[k] += (dx * sp - u[k]) * m;
+        v[k] += (dy * sp - v[k]) * m;
+        d[k] = Math.min(4, d[k] + dAdd * w);
+      }
+    }
+    return env;
+  }
+
+  function step() {
+    var envSum = 0, i, per = BC === 'periodic';
+    for (i = 0; i < emitters.length; i++) envSum += applyEmitter(emitters[i]);
+    for (i = emitters.length - 1; i >= 0; i--) if (emitters[i].dead) emitters.splice(i, 1);
+    recoilT = Math.min(1.5, envSum);
+    if (per) { syncF(u); syncF(v); syncF(d); }
+
+    applyForces();
+    vorticity(DT);
+    if (P.visc > 0) {
+      diffuseField(u, u0, DT * P.visc * K.VISC_GAIN);
+      diffuseField(v, v0, DT * P.visc * K.VISC_GAIN);
+    }
+    project();
+    u0.set(u); v0.set(v);
+    advectSelf(u, v, u0, v0, DT);
+    project();
+    d0.set(d);
+    advect(d, d0, u, v, DT);
+    if (P.diff > 0) diffuseField(d, d0, DT * P.diff * K.VISC_GAIN);
+
+    var fade = P.fade, damp = K.DAMP, vmax = K.VMAX, gas = 0;
+    for (i = 0; i < N; i++) {
+      if (hasSolid && solid[i]) { d[i] = 0; continue; }
+      var di = d[i] * fade;
+      d[i] = di; gas += di;
+      var a = u[i] * damp, b = v[i] * damp;
+      u[i] = a > vmax ? vmax : (a < -vmax ? -vmax : a);
+      v[i] = b > vmax ? vmax : (b < -vmax ? -vmax : b);
+    }
+    if (per) {
+      syncF(d);
+    } else {
+      for (i = 0; i < W; i++) { d[i] = 0; d[i + (H - 1) * W] = 0; }
+      for (var j = 0; j < H; j++) { d[j * W] = 0; d[W - 1 + j * W] = 0; }
+    }
+    gasSum = gas;
+    fieldDirty = true;
+  }
+
+  /* with no jet running and next to no gas left, the solver can sleep */
+  function isIdle() { return emitters.length === 0 && gasSum < K.IDLE_GAS && windNow() <= 0 && !activeFans(); }
+
+  function stir(gx, gy, mx, my) {
+    if (isIdle()) return;
+    var r = 5, R = 15, per = BC === 'periodic', Pw = W - 2, Ph = H - 2;
+    var j0 = Math.floor(gy) - R, j1 = Math.floor(gy) + R, i0 = Math.floor(gx) - R, i1 = Math.floor(gx) + R;
+    if (!per) { j0 = Math.max(1, j0); j1 = Math.min(H - 2, j1); i0 = Math.max(1, i0); i1 = Math.min(W - 2, i1); }
+    for (var j = j0; j <= j1; j++) {
+      for (var i = i0; i <= i1; i++) {
+        var ox = i - gx, oy = j - gy;
+        var w = Math.exp(-(ox * ox + oy * oy) / (2 * r * r));
+        var ii = per ? ((i - 1) % Pw + Pw) % Pw + 1 : i, jj = per ? ((j - 1) % Ph + Ph) % Ph + 1 : j;
+        var k = ii + jj * W;
+        if (hasSolid && solid[k]) continue;
+        u[k] += mx * w * 3.5;
+        v[k] += my * w * 3.5;
+      }
+    }
+    if (per) { syncF(u); syncF(v); }
+  }
+
+  /* ---------- sound ---------- */
+  var soundOn = false, ac = null, noiseBuf = null;
+  function getAC() {
+    if (!ac) {
+      var C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      ac = new C();
+      var len = ac.sampleRate * 2;
+      noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
+      var ch = noiseBuf.getChannelData(0);
+      for (var i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function playFart(o) {
+    if (!soundOn || !o) return null;
+    try {
+      var a = getAC();
+      if (!a) return null;
+      var t = a.currentTime, end = t + o.dur;
+      var out = a.createGain();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.exponentialRampToValueAtTime(o.vol, t + 0.025);
+      out.gain.setValueAtTime(o.vol, t + Math.max(0.03, o.dur * 0.55));
+      out.gain.exponentialRampToValueAtTime(0.0001, end);
+      var lp = a.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = o.cutoff; lp.Q.value = 3;
+      lp.connect(out); out.connect(a.destination);
+
+      var osc = a.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(o.pitch * 1.3, t);
+      osc.frequency.exponentialRampToValueAtTime(o.pitch * 0.65, end);
+      var trem = a.createGain(); trem.gain.value = 0.55;
+      var lfo = a.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = o.flutter;
+      var lfoAmt = a.createGain(); lfoAmt.gain.value = 0.45;
+      lfo.connect(lfoAmt); lfoAmt.connect(trem.gain);
+      osc.connect(trem); trem.connect(lp);
+
+      var vib = a.createOscillator(); vib.frequency.value = o.flutter * 0.7 + 3;
+      var vibAmt = a.createGain(); vibAmt.gain.value = o.pitch * 0.25;
+      vib.connect(vibAmt); vibAmt.connect(osc.frequency);
+
+      var ns = a.createBufferSource(); ns.buffer = noiseBuf; ns.loop = true;
+      var ng = a.createGain(); ng.gain.value = 0.35;
+      ns.connect(ng); ng.connect(trem);
+
+      var nodes = [osc, lfo, vib, ns];
+      nodes.forEach(function (n) { n.start(t); n.stop(end + 0.05); });
+      return {
+        stop: function () {
+          try {
+            var n = a.currentTime;
+            out.gain.cancelScheduledValues(n);
+            out.gain.setValueAtTime(Math.max(out.gain.value, 0.0001), n);
+            out.gain.exponentialRampToValueAtTime(0.0001, n + 0.08);
+            nodes.forEach(function (x) { try { x.stop(n + 0.1); } catch (_) {} });
+          } catch (_) {}
+        }
+      };
+    } catch (_) { return null; }
+  }
+  var SND = {
+    bang: { dur: 0.38, pitch: 100, flutter: 34, vol: 0.55, cutoff: 900 },
+    big:  { dur: 1.3,  pitch: 62,  flutter: 20, vol: 0.9,  cutoff: 600 },
+    thin: { dur: 1.7,  pitch: 210, flutter: 58, vol: 0.22, cutoff: 2200 },
+    hold: { dur: 12,   pitch: 85,  flutter: 28, vol: 0.5,  cutoff: 800 }
+  };
+
+  /* ---------- actions ---------- */
+  function fire(kind, mod) {
+    mod = mod || {};
+    var base = KINDS[kind];
+    var e = { age: 0, hold: false };
+    for (var key in base) e[key] = base[key];
+    if (mod.force) e.force *= mod.force;
+    emitters.push(e);
+    if (!mod.silent) {
+      var s = {};
+      for (var sk in SND[kind]) s[sk] = SND[kind][sk];
+      if (mod.pitch) s.pitch = mod.pitch;
+      playFart(s);
+    }
+  }
+  function rapid() {
+    for (var n = 0; n < 6; n++) {
+      (function (n) {
+        setTimeout(function () {
+          fire('bang', { force: 0.8 + Math.random() * 0.5, pitch: 80 + Math.random() * 45 });
+        }, n * 120);
+      })(n);
+    }
+  }
+
+  var holdEm = null, holdSnd = null;
+  var hb = $('b-hold');
+  function holdStart() {
+    if (holdEm) return;
+    holdEm = { age: 0, hold: true, force: 1.5, radius: 1.3, dens: 3, decay: 0, spread: 0.04, wobble: 0.03, flutter: 14, dur: 1 };
+    emitters.push(holdEm);
+    holdSnd = playFart(SND.hold);
+    hb.classList.add('is-on');
+  }
+  function holdEnd() {
+    if (!holdEm) return;
+    var e = holdEm;
+    holdEm = null;
+    e.hold = false; e.age = 0.03; e.dur = 0.3; e.decay = 1;
+    if (holdSnd) { holdSnd.stop(); holdSnd = null; }
+    hb.classList.remove('is-on');
+  }
+
+  function clearAll() {
+    d.fill(0); u.fill(0); v.fill(0); p.fill(0);
+    emitters.length = 0;
+    gasSum = 0; fieldDirty = true;
+  }
+
+  /* ---------- rendering ---------- */
+  var cv = $('cv'), ctx = cv.getContext('2d');
+  var off = document.createElement('canvas');
+  off.width = W; off.height = H;
+  var octx = off.getContext('2d');
+  var img = octx.createImageData(W, H);
+  var px32 = new Uint32Array(img.data.buffer);
+  var LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+  var COL = new Uint32Array(1024);   /* density (x256) -> packed RGBA */
+
+  var GREEN_HEX = '#87d42a';
+  var GREEN_STOPS = [[0, 7, 8, 7], [0.1, 14, 34, 10], [0.38, 42, 118, 20], [0.7, 135, 212, 42], [1, 228, 250, 140]];
+  var LUT = new Uint8ClampedArray(256 * 3);
+  function setColor(hex) {
+    var stops = GREEN_STOPS;
+    if (hex.toLowerCase() !== GREEN_HEX) {
+      var c = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+      var mix = function (k) { return c.map(function (x) { return 7 + (x - 7) * k; }); };
+      var hi = c.map(function (x) { return x + (255 - x) * 0.6; });
+      stops = [[0, 7, 8, 7], [0.1].concat(mix(0.14)), [0.38].concat(mix(0.5)), [0.7].concat(c), [1].concat(hi)];
+    }
+    for (var i = 0; i < 256; i++) {
+      var t = i / 255, s = 0;
+      while (s < stops.length - 2 && t > stops[s + 1][0]) s++;
+      var a = stops[s], b = stops[s + 1], f = (t - a[0]) / (b[0] - a[0]);
+      for (var q = 0; q < 3; q++) LUT[i * 3 + q] = a[q + 1] + (b[q + 1] - a[q + 1]) * f;
+    }
+    for (var n = 0; n < 1024; n++) {
+      var li = (((1 - Math.exp(-(n / 256) * 1.1)) * 255) | 0) * 3;
+      var r = LUT[li], g = LUT[li + 1], bl = LUT[li + 2];
+      COL[n] = LITTLE ? ((255 << 24) | (bl << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (bl << 8) | 255) >>> 0;
+    }
+    fieldDirty = true;
+  }
+  setColor(GREEN_HEX);
+
+  function renderField() {
+    for (var k = 0; k < N; k++) {
+      var q = (d[k] * 256) | 0;
+      px32[k] = COL[q < 0 ? 0 : (q > 1023 ? 1023 : q)];
+    }
+    octx.putImageData(img, 0, 0);
+  }
+
+  var face = 1, nowMs = 0;
+  var smell = 0, alarmOn = false, alarmAt = -1e9;
+
+  var WOOD = '#dcbc8c', WOOD_D = '#b8935f', LINE = '#3b2a18';
+
+  /* mean gas density in a small disc, in grid cells */
+  function meanDensity(gx, gy, rc) {
+    var i0 = Math.max(1, Math.floor(gx - rc)), i1 = Math.min(W - 2, Math.ceil(gx + rc));
+    var j0 = Math.max(1, Math.floor(gy - rc)), j1 = Math.min(H - 2, Math.ceil(gy + rc));
+    var sum = 0, cnt = 0, r2 = rc * rc;
+    for (var j = j0; j <= j1; j++) {
+      for (var i = i0; i <= i1; i++) {
+        var ox = i - gx, oy = j - gy;
+        if (ox * ox + oy * oy > r2) continue;
+        var k = i + j * W;
+        if (hasSolid && solid[k]) continue;
+        sum += d[k]; cnt++;
+      }
+    }
+    return cnt ? sum / cnt : 0;
+  }
+
+  /* small "!" with surprise lines above the head */
+  function drawStartle(hx, hy, R, age) {
+    var pop = Math.min(1, age / 0.14), k = pop < 1 ? 0.4 + 0.75 * pop : 1.15 - 0.15 * Math.min(1, (age - 0.14) / 0.12);
+    var edge = R * 0.05;
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.scale(k, k);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = LINE; ctx.lineWidth = edge * 0.9;
+    for (var q = 0; q < 4; q++) {
+      var a = (-155 + q * 43) * Math.PI / 180;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * R * 0.46, Math.sin(a) * R * 0.52);
+      ctx.lineTo(Math.cos(a) * R * 0.68, Math.sin(a) * R * 0.76);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ff6a3d'; ctx.strokeStyle = LINE; ctx.lineWidth = edge * 0.8;
+    ctx.beginPath(); ctx.ellipse(0, -R * 1.0, R * 0.075, R * 0.17, 0, 0, 6.2832); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -R * 0.68, R * 0.075, 0, 6.2832); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCharacter() {
+    var cw = cv.width, ch = cv.height, R = ch * 0.135;
+    var a = P.angle * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);
+    if (Math.abs(dx) > 0.15) face = dx < 0 ? 1 : -1;
+    var ex = P.px * cw, ey = P.py * ch;
+    var em = Math.min(1, recoil);
+    var kick = recoil * R * 0.12;
+    var shake = recoil > 0.05 ? Math.sin(nowMs * 0.09) * R * 0.012 * recoil : 0;
+    var cx = ex - dx * R * 0.95 - dx * kick + shake;
+    var cy = ey - R * 0.3 - dy * R * 0.9 - dy * kick;
+    var edge = R * 0.05;
+
+    /* flinch when thick gas reaches the head */
+    smell += (meanDensity((cx + face * 0.42 * R) / (cw / W), (cy - 1.05 * R) / (ch / H), Math.max(2, R / (ch / H) * 0.32)) - smell) * 0.25;
+    if (!alarmOn && smell > K.SNIFF_ON) { alarmOn = true; alarmAt = nowMs; }
+    else if (alarmOn && smell < K.SNIFF_OFF) alarmOn = false;
+    var alarmAge = (nowMs - alarmAt) / 1000;
+    var hop = alarmAge < 0.35 ? Math.sin(Math.PI * alarmAge / 0.35) * R * 0.2 : 0;
+    cy -= hop;
+
+    function limb(x1, y1, x2, y2, w, col) {
+      ctx.beginPath();
+      ctx.moveTo(x1 * R, y1 * R); ctx.lineTo(x2 * R, y2 * R);
+      ctx.strokeStyle = LINE; ctx.lineWidth = w * R + edge * 2; ctx.stroke();
+      ctx.strokeStyle = col || WOOD; ctx.lineWidth = w * R; ctx.stroke();
+    }
+    function ball(x, y, r) {
+      ctx.beginPath(); ctx.arc(x * R, y * R, r * R, 0, 6.2832);
+      ctx.fillStyle = WOOD_D; ctx.fill();
+      ctx.lineWidth = edge; ctx.strokeStyle = LINE; ctx.stroke();
+    }
+    function egg(x, y, rx, ry, rot, fill) {
+      ctx.beginPath(); ctx.ellipse(x * R, y * R, rx * R, ry * R, rot, 0, 6.2832);
+      ctx.fillStyle = fill || WOOD; ctx.fill();
+      ctx.lineWidth = edge; ctx.strokeStyle = LINE; ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(face * (1 + 0.05 * em), 1 - 0.05 * em);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+
+    /* far arm and far leg, drawn darker for depth */
+    limb(0.04, -0.58, 0.42, -0.22, 0.15, WOOD_D);
+    limb(0.42, -0.22, 0.78, 0.1, 0.13, WOOD_D);
+    limb(0.24, 0.78, 0.8, 0.16, 0.24, WOOD_D);
+    limb(0.8, 0.16, -0.5, 0.4, 0.3, WOOD_D);
+
+    /* near leg in a deep squat: foot, shin, thigh */
+    egg(0.42, 0.93, 0.36, 0.11, 0, WOOD);
+    limb(0.28, 0.82, 0.88, 0.18, 0.26);
+    limb(0.88, 0.18, -0.55, 0.42, 0.34);
+    ball(0.28, 0.82, 0.13);
+    ball(0.88, 0.18, 0.17);
+
+    /* pelvis and torso leaning forward */
+    egg(-0.62, 0.28, 0.3, 0.3, 0.2, WOOD);
+    ball(-0.55, 0.42, 0.18);
+    limb(-0.5, 0.18, 0.12, -0.6, 0.54);
+    ball(-0.42, 0.1, 0.14);
+
+    /* near arm resting on the knee */
+    limb(0.12, -0.6, 0.55, -0.2, 0.17);
+    limb(0.55, -0.2, 0.92, 0.08, 0.15);
+    ball(0.12, -0.6, 0.14);
+    ball(0.55, -0.2, 0.1);
+    ball(0.92, 0.1, 0.11);
+
+    /* neck and head */
+    limb(0.12, -0.66, 0.3, -0.86, 0.14);
+    egg(0.42, -1.05, 0.27, 0.33, 0.45, WOOD);
+
+    if (em > 0.25) {
+      ctx.beginPath();
+      ctx.moveTo(0.78 * R, -1.22 * R);
+      ctx.quadraticCurveTo(0.9 * R, -1.02 * R, 0.78 * R, -0.96 * R);
+      ctx.quadraticCurveTo(0.66 * R, -1.02 * R, 0.78 * R, -1.22 * R);
+      ctx.fillStyle = '#9fd8ff'; ctx.fill();
+      ctx.lineWidth = edge * 0.7; ctx.strokeStyle = LINE; ctx.stroke();
+    }
+    ctx.restore();
+    if (alarmOn) drawStartle(cx + face * 0.42 * R, cy - 1.05 * R, R, alarmAge);
+  }
+
+  /* path of the shape in its own frame, centred on the origin */
+  function objPath(o, sx) {
+    var w = o.w * sx, h = o.h * sx;
+    ctx.beginPath();
+    if (o.shape === 'rect') {
+      ctx.rect(-w / 2, -h / 2, w, h);
+    } else if (o.shape === 'stream') {
+      var n = 32, t, half;
+      for (t = 0; t <= n; t++) {
+        half = streamF(t / n) / STREAM_MAX * h / 2;
+        if (t === 0) ctx.moveTo(-w / 2, -half); else ctx.lineTo(-w / 2 + t / n * w, -half);
+      }
+      for (t = n; t >= 0; t--) ctx.lineTo(-w / 2 + t / n * w, streamF(t / n) / STREAM_MAX * h / 2);
+      ctx.closePath();
+    } else {
+      ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, 6.2832);
+    }
+  }
+
+  /* bright front face and drifting streaks show which way a fan blows and how hard */
+  function drawFanDeco(o, sx, w, h) {
+    ctx.fillStyle = '#9fb28f';
+    ctx.fillRect(w / 2 - Math.max(2, w * 0.28), -h / 2, Math.max(2, w * 0.28), h);
+    if (!(o.pow > 0)) return;
+    var L = o.h * K.FAN_REACH * sx, k = o.pow / 400, ph = (nowMs * 0.001 * (40 + o.pow) * sx) % (L * 0.5);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.5, cv.width / 700);
+    ctx.strokeStyle = 'rgba(180,225,160,' + (0.25 + 0.4 * k) + ')';
+    ctx.setLineDash([L * 0.12, L * 0.38]);
+    ctx.lineDashOffset = -ph;
+    ctx.beginPath();
+    for (var r = -2; r <= 2; r++) { ctx.moveTo(w / 2, r * h * 0.19); ctx.lineTo(w / 2 + L, r * h * 0.19); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawObjects() {
+    var sx = cv.width / W, lw = Math.max(1.5, cv.width / 600), hs = cv.width * 0.012;
+    for (var n = 0; n < objs.length; n++) {
+      var o = objs[n], w = o.w * sx, h = o.h * sx, sel = o === selObj;
+      ctx.save();
+      ctx.translate((o.x + o.w / 2) * sx, (o.y + o.h / 2) * sx);
+      ctx.rotate(o.rot);
+      objPath(o, sx);
+      ctx.fillStyle = '#2b3227';
+      ctx.fill();
+      ctx.lineWidth = lw;
+      ctx.strokeStyle = sel ? '#7cd22b' : '#6f7d63';
+      ctx.stroke();
+      if (o.shape === 'fan') drawFanDeco(o, sx, w, h);
+      if (sel) {
+        if (o.shape !== 'rect') {
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(124,210,43,0.5)';
+          ctx.strokeRect(-w / 2, -h / 2, w, h);
+          ctx.restore();
+        }
+        ctx.fillStyle = '#7cd22b';
+        ctx.fillRect(w / 2 - hs, h / 2 - hs, hs, hs);
+        var sy = -h / 2 - STEM * sx;
+        ctx.beginPath(); ctx.moveTo(0, -h / 2); ctx.lineTo(0, sy);
+        ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(124,210,43,0.6)'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, sy, hs * 0.7, 0, 6.2832);
+        ctx.fillStyle = objDrag === 'rot' ? '#7cd22b' : '#1b2a10'; ctx.fill();
+        ctx.lineWidth = lw; ctx.strokeStyle = '#7cd22b'; ctx.stroke();
+      }
+      ctx.restore();
+      if (sel && objDrag === 'rot') {
+        var deg = Math.round(((o.rot * 180 / Math.PI) % 360 + 360) % 360);
+        var top = toWorld(o, 0, -o.h / 2 - STEM);
+        ctx.font = '500 ' + Math.round(cv.width * 0.016) + 'px JetBrains Mono, monospace';
+        ctx.fillStyle = 'rgba(232,236,228,0.95)';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText('회전 ' + deg + '°', clamp(top[0] * sx + 14, 8, cv.width - 90), clamp(top[1] * sx - 6, 12, cv.height - 8));
+      }
+    }
+  }
+
+  var FORCE_MAX = 400;
+  var dragMode = null;
+  function arrowLen(cw) { return cw * (0.02 + 0.12 * P.force / FORCE_MAX); }
+  function handles() {
+    var cw = cv.width, ch = cv.height;
+    var a = P.angle * Math.PI / 180;
+    var ex = P.px * cw, ey = P.py * ch, r = cw * 0.009;
+    var reach = r + arrowLen(cw);
+    return { ex: ex, ey: ey, tx: ex + Math.cos(a) * reach, ty: ey + Math.sin(a) * reach, r: r };
+  }
+
+  function drawMarker() {
+    var cw = cv.width, ch = cv.height;
+    var a = P.angle * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);
+    var ex = P.px * cw, ey = P.py * ch, r = cw * 0.009, len = arrowLen(cw);
+    ctx.save();
+    ctx.lineWidth = Math.max(1.5, cw / 700);
+    ctx.strokeStyle = 'rgba(124,210,43,0.9)';
+    ctx.fillStyle = 'rgba(124,210,43,0.2)';
+    ctx.beginPath(); ctx.arc(ex, ey, r, 0, 6.2832); ctx.fill(); ctx.stroke();
+    var tx = ex + dx * (r + len), ty = ey + dy * (r + len);
+    ctx.beginPath(); ctx.moveTo(ex + dx * r, ey + dy * r); ctx.lineTo(tx, ty);
+    var h = r * 1.1;
+    ctx.moveTo(tx, ty); ctx.lineTo(tx - Math.cos(a - 0.5) * h, ty - Math.sin(a - 0.5) * h);
+    ctx.moveTo(tx, ty); ctx.lineTo(tx - Math.cos(a + 0.5) * h, ty - Math.sin(a + 0.5) * h);
+    ctx.stroke();
+    if (dragMode) {
+      ctx.font = '500 ' + Math.round(cw * 0.016) + 'px JetBrains Mono, monospace';
+      ctx.fillStyle = 'rgba(232,236,228,0.95)';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      var label = dragMode === 'aim'
+        ? '세기 ' + Math.round(P.force) + ' · 각도 ' + Math.round(P.angle) + '°'
+        : '위치 ' + Math.round(P.px * 100) + '%, ' + Math.round(P.py * 100) + '%';
+      var lx = Math.min(cw - ctx.measureText(label).width - 8, Math.max(8, tx + 14));
+      ctx.fillText(label, lx, Math.max(14, ty - 18));
+    }
+    ctx.restore();
+  }
+
+  /* background wind: drifting arrows across the stage and a compass; faint preview while switched off */
+  function drawWind() {
+    if (!P.windVis) return;
+    var on = P.windOn, sp = P.wind, cw = cv.width, ch = cv.height, sx = cw / W;
+    var a = P.windang * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);
+    var alpha = on ? 0.6 : 0.18, rgb = '120,190,255';
+    var len = (6 + 20 * Math.min(1, sp / 200)) * sx, period = len * 0.5, head = len * 0.2;
+    var phase = on ? (nowMs * 0.001 * (30 + sp * 0.5) * sx) % period : 0;
+    var r, c, n, cx, cy, x1, y1;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1.5, cw / 700);
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + alpha + ')';
+    ctx.setLineDash([len * 0.3, len * 0.2]);
+    ctx.lineDashOffset = -phase;
+    ctx.beginPath();
+    for (r = 0; r < 4; r++) {
+      n = r % 2 ? 7 : 8;
+      for (c = 0; c < n; c++) {
+        cx = (r % 2 ? 32 * (c + 1) : 32 * (c + 0.5)) * sx; cy = 28 * (r + 0.5) * sx;
+        ctx.moveTo(cx - dx * len / 2, cy - dy * len / 2);
+        ctx.lineTo(cx + dx * len / 2, cy + dy * len / 2);
+      }
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    for (r = 0; r < 4; r++) {
+      n = r % 2 ? 7 : 8;
+      for (c = 0; c < n; c++) {
+        cx = (r % 2 ? 32 * (c + 1) : 32 * (c + 0.5)) * sx; cy = 28 * (r + 0.5) * sx;
+        x1 = cx + dx * len / 2; y1 = cy + dy * len / 2;
+        ctx.moveTo(x1 - Math.cos(a - 0.5) * head, y1 - Math.sin(a - 0.5) * head);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(x1 - Math.cos(a + 0.5) * head, y1 - Math.sin(a + 0.5) * head);
+      }
+    }
+    ctx.stroke();
+
+    /* compass in the top-left corner */
+    var kx = cw * 0.055, ky = ch * 0.2, kr = ch * 0.085, ax = dx * kr * 0.72, ay = dy * kr * 0.72;
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + (alpha + 0.15) + ')';
+    ctx.fillStyle = 'rgba(8,10,8,0.55)';
+    ctx.beginPath(); ctx.arc(kx, ky, kr, 0, 6.2832); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(kx - ax, ky - ay); ctx.lineTo(kx + ax, ky + ay);
+    ctx.moveTo(kx + ax - Math.cos(a - 0.5) * head * 1.3, ky + ay - Math.sin(a - 0.5) * head * 1.3);
+    ctx.lineTo(kx + ax, ky + ay);
+    ctx.lineTo(kx + ax - Math.cos(a + 0.5) * head * 1.3, ky + ay - Math.sin(a + 0.5) * head * 1.3);
+    ctx.stroke();
+    ctx.font = '500 ' + Math.round(cw * 0.0125) + 'px JetBrains Mono, monospace';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(190,220,255,' + (on ? 0.9 : 0.5) + ')';
+    ctx.fillText(on ? '바람 ' + Math.round(sp) + ' · ' + Math.round(P.windang) + '°' : '바람 꺼짐 (미리보기)', kx + kr * 0.6, ky + kr + ch * 0.02);
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(off, 0, 0, cv.width, cv.height);
+    drawWind();
+    drawObjects();
+    drawCharacter();
+    drawMarker();
+  }
+
+  function resize() {
+    var stage = cv.parentNode;
+    var cssW = Math.max(240, stage.clientWidth);
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.min(2000, Math.round(cssW * dpr));
+    cv.width = w;
+    cv.height = Math.round(w * H / W);
+    draw();
+  }
+
+  /* ---------- input ---------- */
+  var down = false, lgx = 0, lgy = 0;
+  function gridPos(e) {
+    var r = cv.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H];
+  }
+  function canvasPos(e) {
+    var r = cv.getBoundingClientRect(), k = cv.width / r.width;
+    return [(e.clientX - r.left) * k, (e.clientY - r.top) * k, k];
+  }
+  function hitTest(e) {
+    var c = canvasPos(e), h = handles(), rad = 18 * c[2];
+    if (Math.hypot(c[0] - h.tx, c[1] - h.ty) <= rad) return 'aim';
+    if (Math.hypot(c[0] - h.ex, c[1] - h.ey) <= rad) return 'move';
+    return null;
+  }
+  function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+
+  var objDrag = null, objGrab = [0, 0], inside = true;
+
+  var curShape = 'rect';
+  var SIZES = { rect: [14, 26], circle: [22, 22], ellipse: [34, 18], stream: [44, 16], fan: [6, 22] };
+  var FAN_DEFAULT = 150;
+
+  function hitObj(e) {
+    var c = canvasPos(e), sx = cv.width / W, hs = 14 * c[2], gx = c[0] / sx, gy = c[1] / sx;
+    for (var n = objs.length - 1; n >= 0; n--) {
+      var o = objs[n];
+      if (o === selObj) {
+        var q = toWorld(o, o.w / 2, o.h / 2), r = toWorld(o, 0, -o.h / 2 - STEM);
+        if (Math.hypot((gx - q[0]) * sx, (gy - q[1]) * sx) <= hs) return { o: o, mode: 'size' };
+        if (Math.hypot((gx - r[0]) * sx, (gy - r[1]) * sx) <= hs) return { o: o, mode: 'rot' };
+        if (inBox(o, gx, gy)) return { o: o, mode: 'move' };
+      } else if (insideObj(o, gx, gy)) {
+        return { o: o, mode: 'move' };
+      }
+    }
+    return null;
+  }
+  function markSeg(id, attr, val) {
+    var btns = $(id).querySelectorAll('button');
+    for (var q = 0; q < btns.length; q++) {
+      var on = btns[q].getAttribute(attr) === val;
+      btns[q].classList.toggle('is-on', on);
+      btns[q].setAttribute('aria-pressed', String(on));
+    }
+  }
+  var fanBox = $('n-fan'), fanSlider = $('s-fan');
+  function syncFanUI() {
+    var v = selObj ? Math.round(selObj.pow) : 0;
+    fanSlider.value = v; fanSlider.style.setProperty('--pct', (v / 4) + '%');
+    if (document.activeElement !== fanBox) fanBox.value = String(v);
+  }
+  function setFan(v) {
+    if (!selObj || selObj.shape !== 'fan') return;
+    selObj.pow = clamp(Math.round(v), 0, 400);
+    syncFanUI(); updateEquation();
+  }
+  function commitFan() {
+    var x = parseFloat(fanBox.value.trim().replace(',', '.'));
+    if (!isFinite(x)) { syncFanUI(); fanBox.value = String(Math.round(selObj ? selObj.pow : 0)); return; }
+    if (x < 0 || x > 400) { fanBox.classList.add('bad'); setTimeout(function () { fanBox.classList.remove('bad'); }, 700); }
+    setFan(x); fanBox.value = String(Math.round(selObj.pow));
+  }
+  fanSlider.addEventListener('input', function () { setFan(parseFloat(fanSlider.value)); });
+  fanBox.addEventListener('focus', function () { setTimeout(function () { fanBox.select(); }, 0); });
+  fanBox.addEventListener('blur', commitFan);
+  fanBox.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') fanBox.blur();
+    else if (e.key === 'Escape') { syncFanUI(); fanBox.value = String(Math.round(selObj ? selObj.pow : 0)); fanBox.blur(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      setFan((selObj ? selObj.pow : 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+      fanBox.value = String(Math.round(selObj.pow)); fanBox.select();
+    }
+  });
+
+  function updateObjUI() {
+    $('b-obj-del').disabled = !selObj;
+    $('b-obj-add').disabled = objs.length >= 6;
+    $('b-obj-rot').disabled = !selObj;
+    markSeg('seg-shape', 'data-shape', selObj ? selObj.shape : curShape);
+    var isFan = !!selObj && selObj.shape === 'fan';
+    $('fan-ctl').style.display = isFan ? '' : 'none';
+    if (isFan) syncFanUI();
+    updateEquation();
+  }
+  function setShape(o, shape) {
+    o.shape = shape;
+    if (shape === 'fan') { if (!(o.pow >= 0)) o.pow = FAN_DEFAULT; if (o.w > o.h) { var t = o.w; o.w = o.h; o.h = t; } }
+    if (shape === 'circle') {
+      var sz = Math.min(Math.max(o.w, o.h), W - 2 - o.x, H - 2 - o.y);
+      o.w = o.h = Math.max(4, sz);
+    }
+  }
+  function addObject() {
+    if (objs.length >= 6) return;
+    var a = P.angle * Math.PI / 180, sz = SIZES[curShape], w = sz[0], h = sz[1];
+    var x = P.px * W + Math.cos(a) * 46 - w / 2 + objs.length * 3;
+    var y = P.py * H + Math.sin(a) * 46 - h / 2;
+    /* a streamlined body starts with its nose facing the gas */
+    var o = { shape: curShape, x: x, y: y, w: w, h: h, rot: curShape === 'stream' ? a : (curShape === 'fan' ? a + Math.PI : 0), pow: FAN_DEFAULT };   /* a fan starts out blowing back at the gas */
+    fitObj(o);
+    objs.push(o); selObj = o;
+    rebuildMask(); updateObjUI();
+  }
+  function deleteSelected() {
+    if (!selObj) return;
+    objs.splice(objs.indexOf(selObj), 1);
+    selObj = null;
+    rebuildMask(); updateObjUI();
+  }
+  function cursorFor(e) {
+    if (hitTest(e)) return 'grab';
+    var ho = hitObj(e);
+    if (ho) return ho.mode === 'size' ? 'nwse-resize' : (ho.mode === 'rot' ? 'grab' : 'move');
+    return 'crosshair';
+  }
+
+  cv.addEventListener('pointerdown', function (e) {
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    dragMode = hitTest(e);
+    if (dragMode) { cv.style.cursor = 'grabbing'; return; }
+    var ho = hitObj(e);
+    if (ho) {
+      selObj = ho.o; objDrag = ho.mode;
+      var c = canvasPos(e);
+      objGrab = [c[0] / (cv.width / W) - (ho.o.x + ho.o.w / 2), c[1] / (cv.width / W) - (ho.o.y + ho.o.h / 2)];
+      updateObjUI();
+      return;
+    }
+    selObj = null; updateObjUI();
+    down = true; inside = true;
+    var g = gridPos(e); lgx = g[0]; lgy = g[1];
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (dragMode) {
+      var c = canvasPos(e), h = handles(), cw = cv.width;
+      if (dragMode === 'aim') {
+        var dx = c[0] - h.ex, dy = c[1] - h.ey;
+        var ang = Math.atan2(dy, dx) * 180 / Math.PI;
+        if (ang < 0) ang += 360;
+        var f = (Math.hypot(dx, dy) - h.r - cw * 0.02) / (cw * 0.12) * FORCE_MAX;
+        SET.angle(Math.round(ang));
+        SET.force(Math.round(clamp(f, 1, FORCE_MAX)));
+      } else {
+        SET.px(Math.round(clamp(c[0] / cw, 0.1, 0.9) * 100) / 100);
+        SET.py(Math.round(clamp(c[1] / cv.height, 0.15, 0.85) * 100) / 100);
+      }
+      return;
+    }
+    if (objDrag && selObj) {
+      var oc = canvasPos(e), gx = oc[0] / (cv.width / W), gy = oc[1] / (cv.width / W), o = selObj;
+      var cx = o.x + o.w / 2, cy = o.y + o.h / 2, co = Math.cos(o.rot), si = Math.sin(o.rot);
+      if (objDrag === 'move') {
+        o.x = gx - objGrab[0] - o.w / 2;
+        o.y = gy - objGrab[1] - o.h / 2;
+      } else if (objDrag === 'size') {
+        /* the opposite (top-left) corner stays put while the dragged corner follows the pointer */
+        var tx = cx - (o.w / 2) * co + (o.h / 2) * si, ty = cy - (o.w / 2) * si - (o.h / 2) * co;
+        var ddx = gx - tx, ddy = gy - ty;
+        var nw = ddx * co + ddy * si, nh = -ddx * si + ddy * co;
+        if (o.shape === 'circle') nw = nh = Math.max(nw, nh);
+        nw = Math.max(4, nw); nh = Math.max(4, nh);
+        var ncx = tx + (nw / 2) * co - (nh / 2) * si, ncy = ty + (nw / 2) * si + (nh / 2) * co;
+        o.w = nw; o.h = nh; o.x = ncx - nw / 2; o.y = ncy - nh / 2;
+      } else {
+        var a = Math.atan2(gy - cy, gx - cx) + Math.PI / 2;
+        if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12);
+        o.rot = a;
+      }
+      fitObj(o);
+      rebuildMask();
+      return;
+    }
+    if (!down) { cv.style.cursor = cursorFor(e); return; }
+    var g = gridPos(e);
+    if (g[0] < 0 || g[0] > W || g[1] < 0 || g[1] > H) { inside = false; return; }
+    if (!inside) { inside = true; lgx = g[0]; lgy = g[1]; return; }
+    stir(g[0], g[1], g[0] - lgx, g[1] - lgy);
+    lgx = g[0]; lgy = g[1];
+  });
+  ['pointerup', 'pointercancel'].forEach(function (t) {
+    cv.addEventListener(t, function (e) {
+      down = false; objDrag = null;
+      if (dragMode) dragMode = null;
+      cv.style.cursor = cursorFor(e);
+    });
+  });
+  cv.addEventListener('pointerleave', function () { if (!down && !dragMode && !objDrag) cv.style.cursor = 'crosshair'; });
+
+  $('seg-shape').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b) return;
+    curShape = b.getAttribute('data-shape');
+    if (selObj) { setShape(selObj, curShape); rebuildMask(); }
+    updateObjUI();
+  });
+
+  var BC_HINT = {
+    wall: '가스가 화면 가장자리에 부딪혀 벽을 따라 흐릅니다.',
+    open: '가스가 화면 밖으로 자유롭게 빠져나갑니다.',
+    periodic: '왼쪽으로 나간 가스가 오른쪽에서, 위로 나간 가스가 아래에서 다시 나타납니다.'
+  };
+  function setBC(b) {
+    BC = b;
+    p.fill(0); wz.fill(0);
+    if (b === 'periodic') { syncF(u); syncF(v); syncF(d); }
+    rebuildMask();
+    markSeg('seg-bc', 'data-bc', b);
+    $('bc-hint').textContent = BC_HINT[b];
+    updateEquation();
+  }
+  $('seg-bc').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (b) setBC(b.getAttribute('data-bc'));
+  });
+
+  $('b-obj-rot').addEventListener('click', function () {
+    if (!selObj) return;
+    selObj.rot += Math.PI / 2;
+    fitObj(selObj); rebuildMask();
+  });
+  $('b-obj-add').addEventListener('click', addObject);
+  $('b-obj-del').addEventListener('click', deleteSelected);
+  $('b-obj-clear').addEventListener('click', function () {
+    objs.length = 0; selObj = null; rebuildMask(); updateObjUI();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    var tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (selObj) { e.preventDefault(); deleteSelected(); }
+  });
+
+  var bangBtn = $('b-bang'), bangTimer = null, bangHeld = false;
+  function bangEnd() {
+    if (bangTimer) { clearTimeout(bangTimer); bangTimer = null; }
+    if (bangHeld) { bangHeld = false; holdEnd(); }
+  }
+  bangBtn.addEventListener('pointerdown', function (e) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    fire('bang');
+    bangTimer = setTimeout(function () { bangTimer = null; bangHeld = true; holdStart(); }, 280);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (t) {
+    bangBtn.addEventListener(t, bangEnd);
+  });
+  bangBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  bangBtn.addEventListener('click', function (e) { if (e.detail === 0) fire('bang'); });
+  window.addEventListener('blur', bangEnd);
+  $('b-big').addEventListener('click', function () { fire('big'); });
+  $('b-thin').addEventListener('click', function () { fire('thin'); });
+  $('b-rapid').addEventListener('click', rapid);
+  $('b-clear').addEventListener('click', clearAll);
+  $('c-gas').addEventListener('input', function () { setColor(this.value); });
+  $('b-sound').addEventListener('click', function () {
+    soundOn = !soundOn;
+    this.textContent = soundOn ? '소리 켜짐' : '소리 꺼짐';
+    this.setAttribute('aria-pressed', String(soundOn));
+  });
+
+  hb.addEventListener('pointerdown', function (e) { e.preventDefault(); holdStart(); });
+  ['pointerup', 'pointercancel', 'pointerleave', 'blur'].forEach(function (t) {
+    hb.addEventListener(t, holdEnd);
+  });
+  hb.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  hb.addEventListener('keydown', function (e) {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); holdStart(); }
+  });
+  hb.addEventListener('keyup', function (e) {
+    if (e.key === ' ' || e.key === 'Enter') holdEnd();
+  });
+  window.addEventListener('blur', holdEnd);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = e.target && e.target.tagName;
+    if (tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type !== 'range')) return;
+    e.preventDefault();
+    fire('bang');
+    if (!bangTimer && !bangHeld) {
+      bangTimer = setTimeout(function () { bangTimer = null; bangHeld = true; holdStart(); }, 280);
+    }
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.code === 'KeyF') bangEnd();
+  });
+
+  /* ---------- live equation text ---------- */
+  function num(x, dec) { return (Math.round(x * Math.pow(10, dec)) / Math.pow(10, dec)).toString(); }
+  function updateEquation() {
+    var el = $('eq-dyn');
+    if (!el) return;
+    var eps = P.vort * K.VORT_GAIN, lam = -Math.log(P.fade) / DT;
+    var f = 'f_jet';
+    if (P.vort > 0) f += ' + ε(N×ω)';
+    if (windNow() > 0) f += ' + r(U∞ − u)';
+    if (P.buoy !== 0) f += ' + b·d·ĵ';
+    var L = [];
+    L.push('[운동량]  Δt = 1/60 s × ' + num(P.speed, 1) + '배속');
+    L.push('∂u/∂t + (u·∇)u = −∇p' + (P.visc > 0 ? ' + ν∇²u' : '') + ' + f');
+    L.push('f = ' + f);
+    if (P.visc > 0) L.push('  ν = ' + num(P.visc, 4) + '  (점성)'); else L.push('  ν = 0  (점성 항 없음)');
+    L.push('  f_jet : 분사구의 속도를 분사 방향 ' + num(P.angle, 0) + '°로 밀어 넣음 (세기 ' + num(P.force, 0) + ')');
+    if (P.vort > 0) L.push('  ε = ' + num(eps, 1) + '  (와도/난류 ' + num(P.vort, 0) + ' × ' + K.VORT_GAIN + '), N = ∇|ω| / |∇|ω||');
+    if (windNow() > 0) {
+      var wr = P.windang * Math.PI / 180;
+      L.push('  U∞ = (' + num(windNow() * Math.cos(wr), 1) + ', ' + num(windNow() * Math.sin(wr), 1) + ') 칸/초,  r = ' + K.WIND_RELAX + ' s⁻¹');
+    }
+    if (P.buoy !== 0) L.push('  b = ' + num(P.buoy * K.BUOY_GAIN, 1) + '  (' + (P.buoy > 0 ? '부력: 진한 가스가 위로 뜸' : '중력: 진한 가스가 아래로 가라앉음') + '), ĵ = 위쪽 단위벡터');
+    L.push('');
+    L.push('[가스 농도]');
+    L.push('∂d/∂t + (u·∇)d = ' + (P.diff > 0 ? 'κ∇²d − ' : '−') + 'λd + S_jet');
+    if (P.diff > 0) L.push('  κ = ' + num(P.diff, 4) + '  (확산 계수)'); else L.push('  κ = 0  (확산 항 없음)');
+    L.push('  λ = ' + num(lam, 2) + ' s⁻¹  (지속력 ' + num(P.fade, 4) + ')');
+    L.push('');
+    L.push('[압력과 비압축]');
+    L.push('∇²p = ∇·u* / Δt,   ∇·u = 0');
+    L.push('  야코비 반복 ' + P.iters + '회 (한 프레임에 2번 투영)');
+    L.push('');
+    L.push('[경계]');
+    if (BC === 'wall') L.push('  벽: u·n = 0 (미끄러지는 벽),  ∂p/∂n = 0');
+    else if (BC === 'open') L.push('  개방: ∂u/∂n = 0,  p = 0,  가스는 가장자리에서 빠져나감');
+    else L.push('  순환: u(0,y) = u(L,y),  p(0,y) = p(L,y)  (상하좌우가 이어짐)');
+    if (objs.length) {
+      var cnt = {}, names = [];
+      objs.forEach(function (o) { cnt[o.shape] = (cnt[o.shape] || 0) + 1; });
+      for (var key in cnt) names.push(SHAPE_NAME[key] + ' ' + cnt[key]);
+      L.push('  물체 ' + objs.length + '개 (' + names.join(', ') + '): 내부 u = 0,  표면 ∂p/∂n = 0');
+      objs.forEach(function (o, n) {
+        if (o.shape === 'fan') L.push('  f_fan' + (n + 1) + ' = ' + K.FAN_RELAX + '·w(x)·(U_fan − u),  U_fan = ' + Math.round(o.pow) + ' 칸/초 (' + Math.round(((o.rot * 180 / Math.PI) % 360 + 360) % 360) + '°)');
+      });
+    }
+    el.textContent = L.join('\n');
+  }
+  function onParam() { updateEquation(); }
+
+  function bindToggle(id, key, onText, offText) {
+    var b = $(id);
+    function paint() {
+      b.classList.toggle('is-on', P[key]);
+      b.setAttribute('aria-pressed', String(P[key]));
+      b.textContent = P[key] ? onText : offText;
+    }
+    b.addEventListener('click', function () { P[key] = !P[key]; paint(); updateEquation(); });
+    paint();
+  }
+  bindToggle('b-wind', 'windOn', '배경 유속 켜짐', '배경 유속 꺼짐');
+  bindToggle('b-windvis', 'windVis', '방향 표시 켜짐', '방향 표시 꺼짐');
+
+  /* ---------- start ---------- */
+  initSections();
+  buildSliders();
+  rebuildMask();
+  $('bc-hint').textContent = BC_HINT[BC];
+  updateEquation();
+  resize();
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(cv.parentNode);
+  else window.addEventListener('resize', resize);
+
+  fire('bang', { silent: true });
+  for (var s = 0; s < 36; s++) step();
+  recoil = recoilT;
+
+  /* max FPS and screen size are remembered per viewer */
+  var PREF = 'fartView', pref = {};
+  try { pref = JSON.parse(localStorage.getItem(PREF) || '{}') || {}; } catch (_) { pref = {}; }
+  function savePref() { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch (_) {} }
+  function applyFps(v) { maxFps = v; markSeg('seg-fps', 'data-fps', String(v)); }
+  function applySize(v) {
+    document.querySelector('.app').style.maxWidth = v ? v + 'px' : 'none';
+    markSeg('seg-size', 'data-size', String(v));
+    resize();
+  }
+  $('seg-fps').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b) return;
+    pref.fps = parseInt(b.getAttribute('data-fps'), 10); applyFps(pref.fps); savePref();
+  });
+  $('seg-size').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b) return;
+    pref.size = parseInt(b.getAttribute('data-size'), 10); applySize(pref.size); savePref();
+  });
+  if ([0, 30, 60, 120].indexOf(pref.fps) >= 0) applyFps(pref.fps);
+  if ([0, 1000, 1400, 1800].indexOf(pref.size) >= 0) applySize(pref.size);
+
+  var last = performance.now(), acc = 0, frames = 0, fpsT = last, meta = $('meta');
+  var maxFps = 0;
+  function loop(now) {
+    if (maxFps && now - last < 1000 / maxFps - 1.5) { requestAnimationFrame(loop); return; }   /* skip this refresh to stay under the cap */
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now; nowMs = now;
+    if (isIdle()) {
+      if (!idleCleared) {
+        u.fill(0); v.fill(0); d.fill(0); p.fill(0);
+        recoilT = 0; fieldDirty = true; idleCleared = true;
+      }
+      acc = 0;
+    } else {
+      idleCleared = false;
+      acc += dt * P.speed;
+      var n = 0;
+      while (acc >= DT && n < 6) { step(); acc -= DT; n++; }
+      if (n === 6) acc = 0;
+    }
+    recoil += (recoilT - recoil) * 0.2;
+    if (fieldDirty) { renderField(); fieldDirty = false; }
+    draw();
+    frames++;
+    if (now - fpsT > 500) {
+      meta.textContent = '격자 ' + W + '×' + H + ' · ' + Math.round(frames * 1000 / (now - fpsT)) + ' fps';
+      frames = 0; fpsT = now;
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+
+</body></html>
